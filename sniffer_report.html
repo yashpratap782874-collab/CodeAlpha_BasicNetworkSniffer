@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Sniffer Report</title>
+<style>
+:root {
+  --bg: #eef2f6; --panel: #ffffff; --head: #dfe6ee; --ink: #1b2733; --muted: #5d6b7a; --line: #cfd8e2;
+  --tcp: #1f5fbf; --udp: #0b7a8a; --dns: #7a3fb8; --icmp: #b36a00; --arp: #b83a5e; --other: #5d6b7a;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1822; --panel: #16222f; --head: #1d2d3d; --ink: #dbe5ef; --muted: #8fa1b3; --line: #2a3b4d;
+    --tcp: #6fa8ff; --udp: #5fd0e0; --dns: #c39bff; --icmp: #f0b25a; --arp: #ff8fae; --other: #8fa1b3;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 28px 16px 48px; }
+h1 { font-size: 1.4rem; margin: 0 0 4px; }
+h2 { font-size: 1.05rem; margin: 28px 0 10px; }
+.meta, .muted { color: var(--muted); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+.scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+th, td { padding: 8px 12px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
+th { background: var(--head); color: var(--muted); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+.p-tcp { --c: var(--tcp); } .p-udp { --c: var(--udp); } .p-dns { --c: var(--dns); }
+.p-icmp { --c: var(--icmp); } .p-arp { --c: var(--arp); }
+.name { color: var(--c, var(--ink)); font-weight: 600; }
+.bar { display: grid; grid-template-columns: 90px 1fr 40px; gap: 10px; align-items: center; margin: 6px 0; font: 13px ui-monospace, Menlo, Consolas, monospace; }
+.track { height: 12px; background: var(--head); border-radius: 6px; overflow: hidden; }
+.fill { display: block; height: 100%; background: var(--c, var(--other)); }
+.num { text-align: right; }
+ul { margin: 0; padding-left: 18px; font: 13px ui-monospace, Menlo, Consolas, monospace; }
+li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>Network Sniffer Report</h1>
+<p class="meta">Offline demo (synthetic packets) | 5 packet(s) | generated 2026-12-03T19:37:56+05:30</p>
+<h2>Protocol distribution</h2>
+<div class="panel"><div class="bar p-dns"><span class="name">DNS</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="num">2</span></div><div class="bar p-tcp"><span class="name">TCP</span><span class="track"><span class="fill" style="width:50%"></span></span><span class="num">1</span></div><div class="bar p-icmp"><span class="name">ICMP</span><span class="track"><span class="fill" style="width:50%"></span></span><span class="num">1</span></div><div class="bar p-arp"><span class="name">ARP</span><span class="track"><span class="fill" style="width:50%"></span></span><span class="num">1</span></div></div>
+<h2>Top source to destination pairs</h2>
+<div class="panel"><ul><li>192.0.2.10 -&gt; 198.51.100.20: 2 packet(s)</li><li>192.0.2.10 -&gt; 192.0.2.1: 2 packet(s)</li><li>192.0.2.1 -&gt; 192.0.2.10: 1 packet(s)</li></ul></div>
+<h2>Packet details</h2>
+<div class="scroll"><table><thead><tr><th>#</th><th>Time</th><th>Protocol</th><th>Source</th><th>Destination</th><th>Src port</th><th>Dst port</th><th>Flags</th><th>Length</th></tr></thead><tbody><tr><td>1</td><td>2023-11-15T03:43:20+05:30</td><td class="p-tcp"><span class="name">TCP</span></td><td>192.0.2.10</td><td>198.51.100.20</td><td>51515</td><td>443</td><td>S</td><td>54</td></tr><tr><td>2</td><td>2023-11-15T03:43:21+05:30</td><td class="p-dns"><span class="name">DNS</span></td><td>192.0.2.10</td><td>192.0.2.1</td><td>53000</td><td>53</td><td>-</td><td>72</td></tr><tr><td>3</td><td>2023-11-15T03:43:22+05:30</td><td class="p-dns"><span class="name">DNS</span></td><td>192.0.2.1</td><td>192.0.2.10</td><td>53</td><td>53000</td><td>-</td><td>100</td></tr><tr><td>4</td><td>2023-11-15T03:43:23+05:30</td><td class="p-icmp"><span class="name">ICMP</span></td><td>192.0.2.10</td><td>198.51.100.20</td><td>-</td><td>-</td><td>-</td><td>42</td></tr><tr><td>5</td><td>2023-11-15T03:43:24+05:30</td><td class="p-arp"><span class="name">ARP</span></td><td>192.0.2.10</td><td>192.0.2.1</td><td>-</td><td>-</td><td>-</td><td>42</td></tr></tbody></table></div>
+</main>
+</body>
+</html>

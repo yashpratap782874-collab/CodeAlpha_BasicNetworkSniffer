@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Packet File Analyzer</title>
+<style>
+:root{--bg:#eef2f6;--panel:#fff;--head:#dfe6ee;--ink:#1b2733;--muted:#5d6b7a;--line:#cfd8e2;--acc:#1f5fbf;--tcp:#1f5fbf;--udp:#0b7a8a;--dns:#7a3fb8;--icmp:#b36a00;--arp:#b83a5e;--other:#5d6b7a;color-scheme:light dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1822;--panel:#16222f;--head:#1d2d3d;--ink:#dbe5ef;--muted:#8fa1b3;--line:#2a3b4d;--acc:#6fa8ff;--tcp:#6fa8ff;--udp:#5fd0e0;--dns:#c39bff;--icmp:#f0b25a;--arp:#ff8fae;--other:#8fa1b3}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:28px 16px 48px}
+h1{font-size:1.4rem;margin:0 0 4px}h2{font-size:1.05rem;margin:26px 0 10px}
+.muted{color:var(--muted)}.err{color:#c0392b;min-height:1.2em}
+.drop{display:block;border:2px dashed var(--line);border-radius:10px;background:var(--panel);padding:26px 16px;text-align:center;cursor:pointer;margin:16px 0 10px}
+.drop.over,.drop:focus-within{border-color:var(--acc)}.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.opts,.tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:8px 0}
+button,select,input[type=text],input[type=number]{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+button{cursor:pointer}button:hover{border-color:var(--acc)}input[type=number]{width:80px}
+.panel,.scroll{background:var(--panel);border:1px solid var(--line);border-radius:8px}.panel{padding:12px 16px}.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font:13px ui-monospace,Menlo,Consolas,monospace}
+th,td{padding:7px 12px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}th{background:var(--head);color:var(--muted)}tr:last-child td{border-bottom:0}
+.p-TCP{--c:var(--tcp)}.p-UDP{--c:var(--udp)}.p-DNS{--c:var(--dns)}.p-ICMP{--c:var(--icmp)}.p-ARP{--c:var(--arp)}
+.n{color:var(--c,var(--ink));font-weight:600}
+.bar{display:grid;grid-template-columns:90px 1fr 50px;gap:10px;align-items:center;margin:6px 0;font:13px ui-monospace,Menlo,Consolas,monospace}
+.track{height:12px;background:var(--head);border-radius:6px;overflow:hidden}.fill{display:block;height:100%;background:var(--c,var(--other))}.num{text-align:right}
+ul{margin:0;padding-left:18px;font:13px ui-monospace,Menlo,Consolas,monospace}
+</style>
+</head>
+<body>
+<main>
+<h1>Packet File Analyzer</h1>
+<p class="muted">Open a .pcap or .pcapng file. It is read inside your browser and never uploaded.</p>
+<label class="drop" id="drop"><input id="file" type="file" accept=".pcap,.pcapng,.cap"><span>Choose a packet file, or drop it here</span></label>
+<div class="opts">
+<button id="demo" type="button">Try demo packets</button>
+<label><input id="pl" type="checkbox"> Payload hex preview</label>
+<label>Limit <input id="lim" type="number" value="96" min="1" max="1024"> bytes</label>
+</div>
+<p class="err" id="err"></p>
+<div id="out" hidden>
+<p class="muted" id="meta"></p>
+<h2>Protocol distribution</h2><div class="panel" id="bars"></div>
+<h2>Top source to destination pairs</h2><div class="panel" id="pairs"></div>
+<h2>Packet details</h2>
+<div class="tools"><select id="pf" aria-label="Protocol filter"></select><input id="q" type="text" placeholder="Search IP or port" aria-label="Search"><button id="csv" type="button">Download CSV</button><button id="json" type="button">Download JSON</button></div>
+<div class="scroll" id="tbl"></div>
+</div>
+</main>
+<script>
+// BEGIN PARSER
+const PN={1:'ICMP',2:'IGMP',6:'TCP',17:'UDP',41:'IPv6',47:'GRE',50:'ESP',51:'AH',58:'ICMPv6',89:'OSPF',132:'SCTP'};
+function parseCapture(buf){
+  const u=new Uint8Array(buf),v=new DataView(buf);
+  if(u.length<24)throw new Error('File is too small to be a packet capture.');
+  const m=v.getUint32(0,false);
+  if(m===0x0a0d0d0a)return parseNg(v,u);
+  let le,nano=false;
+  if(m===0xa1b2c3d4)le=false;else if(m===0xd4c3b2a1)le=true;
+  else if(m===0xa1b23c4d){le=false;nano=true}else if(m===0x4d3cb2a1){le=true;nano=true}
+  else throw new Error('Not a PCAP or PCAPNG file.');
+  const link=v.getUint32(20,le),out=[];let o=24;
+  while(o+16<=u.length){
+    const s=v.getUint32(o,le),f=v.getUint32(o+4,le),c=v.getUint32(o+8,le);o+=16;
+    if(o+c>u.length)break;
+    out.push({t:s*1000+(nano?f/1e6:f/1e3),link,d:u.subarray(o,o+c)});o+=c;
+  }
+  return out;
+}
+function parseNg(v,u){
+  let le=true;const out=[],ifs=[];let o=0;
+  while(o+12<=u.length){
+    if(u[o]===0x0a&&u[o+1]===0x0d&&u[o+2]===0x0d&&u[o+3]===0x0a)le=v.getUint32(o+8,true)===0x1a2b3c4d;
+    const t=v.getUint32(o,le),len=v.getUint32(o+4,le);
+    if(len<12||o+len>u.length)break;
+    if(t===1){
+      let res=1e6;
+      for(let p=o+16;p+4<=o+len-4;){const c=v.getUint16(p,le),l=v.getUint16(p+2,le);if(c===0)break;
+        if(c===9){const b=u[p+4];res=(b&128)?Math.pow(2,b&127):Math.pow(10,b)}p+=4+((l+3)&~3)}
+      ifs.push({link:v.getUint16(o+8,le),res});
+    }else if(t===6){
+      const f=ifs[v.getUint32(o+8,le)]||{link:1,res:1e6},c=v.getUint32(o+20,le);
+      const ts=v.getUint32(o+12,le)*4294967296+v.getUint32(o+16,le);
+      out.push({t:ts/f.res*1000,link:f.link,d:u.subarray(o+28,o+28+c)});
+    }else if(t===3){
+      const f=ifs[0]||{link:1};out.push({t:0,link:f.link,d:u.subarray(o+12,o+len-4)});
+    }
+    o+=len;
+  }
+  return out;
+}
+const ip4=(d,o)=>d[o]+'.'+d[o+1]+'.'+d[o+2]+'.'+d[o+3];
+function ip6(d,o){
+  const g=[];for(let i=0;i<8;i++)g.push((d[o+2*i]<<8)|d[o+2*i+1]);
+  let bs=-1,bl=0;
+  for(let i=0;i<8;){if(g[i]){i++;continue}let j=i;while(j<8&&!g[j])j++;if(j-i>bl){bs=i;bl=j-i}i=j}
+  const h=g.map(x=>x.toString(16));
+  return bl<2?h.join(':'):h.slice(0,bs).join(':')+'::'+h.slice(bs+bl).join(':');
+}
+function iso(ms){
+  const d=new Date(ms),z=n=>String(n).padStart(2,'0'),off=-d.getTimezoneOffset(),a=Math.abs(off);
+  return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+'T'+z(d.getHours())+':'+z(d.getMinutes())+':'+z(d.getSeconds())+(off<0?'-':'+')+z(Math.floor(a/60))+':'+z(a%60);
+}
+function decode(p,showPayload,limit){
+  const d=p.d,r={timestamp:p.t?iso(p.t):'unknown',src_ip:'-',dst_ip:'-',protocol:'OTHER',src_port:'-',dst_port:'-',tcp_flags:'-',length:d.length,payload_hex_preview:''};
+  let o=0,et=0;
+  if(p.link===1){if(d.length<14)return r;et=(d[12]<<8)|d[13];o=14;while(et===0x8100||et===0x88a8){et=(d[o+2]<<8)|d[o+3];o+=4}}
+  else if(p.link===113){et=(d[14]<<8)|d[15];o=16}
+  else if(p.link===101||p.link===228||p.link===229){et=(d[0]>>4)===6?0x86dd:0x0800}
+  else return r;
+  if(et===0x0806){if(d.length>=o+28){r.protocol='ARP';r.src_ip=ip4(d,o+14);r.dst_ip=ip4(d,o+24)}return r}
+  let pr=0,l4=0,frag=false;
+  if(et===0x0800&&d.length>=o+20){
+    pr=d[o+9];r.src_ip=ip4(d,o+12);r.dst_ip=ip4(d,o+16);frag=(((d[o+6]&31)<<8)|d[o+7])>0;l4=o+(d[o]&15)*4;
+  }else if(et===0x86dd&&d.length>=o+40){
+    r.src_ip=ip6(d,o+8);r.dst_ip=ip6(d,o+24);pr=d[o+6];let q=o+40;
+    while((pr===0||pr===43||pr===60)&&q+2<=d.length){const nx=d[q];q+=(d[q+1]+1)*8;pr=nx}
+    if(pr===44&&q+8<=d.length){pr=d[q];q+=8;frag=true}
+    l4=q;
+  }else return r;
+  r.protocol=PN[pr]||('IP-'+pr);
+  if(!frag&&(pr===6||pr===17)&&l4+8<=d.length){
+    r.src_port=(d[l4]<<8)|d[l4+1];r.dst_port=(d[l4+2]<<8)|d[l4+3];
+    let po;
+    if(pr===6){const fl=d[l4+13];r.tcp_flags='FSRPAUEC'.split('').filter((c,i)=>(fl>>i)&1).join('');po=l4+((d[l4+12]>>4)*4)}
+    else po=l4+8;
+    if(r.src_port===53||r.dst_port===53||r.src_port===5353||r.dst_port===5353)r.protocol='DNS';
+    if(showPayload)r.payload_hex_preview=Array.from(d.subarray(po,po+limit),b=>b.toString(16).padStart(2,'0')).join(' ');
+  }
+  return r;
+}
+function buildDemo(){
+  const w=n=>[(n>>8)&255,n&255],ip=s=>s.split('.').map(Number),A=s=>Array.from(s,c=>c.charCodeAt(0));
+  const mac=[2,0,0,0,0,16],eth=(t,b)=>[...mac,...mac,...w(t),...b];
+  const ipv4=(s,d,pr,b)=>[0x45,0,...w(20+b.length),0,0,0,0,64,pr,0,0,...ip(s),...ip(d),...b];
+  const udp=(s,d,b)=>[...w(s),...w(d),...w(8+b.length),0,0,...b];
+  const name=[7,...A('example'),4,...A('test'),0],q=[...name,0,1,0,1];
+  const pk=[
+    eth(0x0800,ipv4('192.0.2.10','198.51.100.20',6,[...w(51515),...w(443),0,0,0,1,0,0,0,0,0x50,2,...w(8192),0,0,0,0])),
+    eth(0x0800,ipv4('192.0.2.10','192.0.2.1',17,udp(53000,53,[0,1,1,0,0,1,0,0,0,0,0,0,...q]))),
+    eth(0x0800,ipv4('192.0.2.1','192.0.2.10',17,udp(53,53000,[0,1,0x81,0x80,0,1,0,1,0,0,0,0,...q,0xc0,12,0,1,0,1,0,0,1,0,0,4,...ip('198.51.100.20')]))),
+    eth(0x0800,ipv4('192.0.2.10','198.51.100.20',1,[8,0,0,0,0,0,0,0])),
+    eth(0x0806,[0,1,8,0,6,4,0,1,...mac,...ip('192.0.2.10'),0,0,0,0,0,0,...ip('192.0.2.1')])
+  ];
+  const b=[0xd4,0xc3,0xb2,0xa1,2,0,4,0,0,0,0,0,0,0,0,0,0xff,0xff,0,0,1,0,0,0];
+  const l4=n=>[n&255,(n>>8)&255,(n>>16)&255,(n>>24)&255];
+  pk.forEach((p,i)=>b.push(...l4(1700000000+i),...l4(0),...l4(p.length),...l4(p.length),...p));
+  return new Uint8Array(b).buffer;
+}
+// END PARSER
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLS=['timestamp','src_ip','dst_ip','protocol','src_port','dst_port','tcp_flags','length','payload_hex_preview'];
+let caps=[],rows=[],label='';
+function load(buf,name){
+  $('err').textContent='';
+  try{caps=parseCapture(buf);label=name;build()}
+  catch(e){$('out').hidden=true;$('err').textContent=e.message}
+}
+function build(){
+  const lim=Math.max(1,parseInt($('lim').value)||96);
+  rows=caps.map(p=>decode(p,$('pl').checked,lim));
+  const cnt={};rows.forEach(r=>cnt[r.protocol]=(cnt[r.protocol]||0)+1);
+  const sorted=Object.entries(cnt).sort((a,b)=>b[1]-a[1]),top=sorted.length?sorted[0][1]:1;
+  $('meta').textContent=label+' | '+rows.length+' packet(s)';
+  $('bars').innerHTML=sorted.map(([p,c])=>'<div class="bar p-'+esc(p)+'"><span class="n">'+esc(p)+'</span><span class="track"><span class="fill" style="width:'+(c/top*100).toFixed(0)+'%"></span></span><span class="num">'+c+'</span></div>').join('')||'<span class="muted">No packets.</span>';
+  const pr={};rows.forEach(r=>{if(r.src_ip!=='-'){const k=r.src_ip+' -> '+r.dst_ip;pr[k]=(pr[k]||0)+1}});
+  const ps=Object.entries(pr).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  $('pairs').innerHTML=ps.length?'<ul>'+ps.map(([k,c])=>'<li>'+esc(k)+': '+c+' packet(s)</li>').join('')+'</ul>':'<span class="muted">No IP conversations.</span>';
+  $('pf').innerHTML='<option value="">All protocols</option>'+sorted.map(([p])=>'<option>'+esc(p)+'</option>').join('');
+  $('out').hidden=false;table();
+}
+function table(){
+  const pf=$('pf').value,q=$('q').value.trim().toLowerCase();
+  const list=rows.map((r,i)=>[i+1,r]).filter(([i,r])=>(!pf||r.protocol===pf)&&(!q||[r.src_ip,r.dst_ip,r.src_port,r.dst_port].join(' ').toLowerCase().includes(q)));
+  const pay=$('pl').checked,MAX=2000,shown=list.slice(0,MAX);
+  let h='<table><thead><tr><th>#</th><th>Time</th><th>Protocol</th><th>Source</th><th>Destination</th><th>Src port</th><th>Dst port</th><th>Flags</th><th>Length</th>'+(pay?'<th>Payload (hex)</th>':'')+'</tr></thead><tbody>';
+  shown.forEach(([i,r])=>{h+='<tr><td>'+i+'</td><td>'+esc(r.timestamp)+'</td><td class="p-'+esc(r.protocol)+'"><span class="n">'+esc(r.protocol)+'</span></td><td>'+esc(r.src_ip)+'</td><td>'+esc(r.dst_ip)+'</td><td>'+esc(r.src_port)+'</td><td>'+esc(r.dst_port)+'</td><td>'+esc(r.tcp_flags)+'</td><td>'+r.length+'</td>'+(pay?'<td>'+esc(r.payload_hex_preview)+'</td>':'')+'</tr>'});
+  h+='</tbody></table>';
+  if(!shown.length)h='<p class="muted" style="padding:12px 16px;margin:0">No matching packets.</p>';
+  if(list.length>MAX)h+='<p class="muted" style="padding:8px 16px;margin:0">Showing first '+MAX+' of '+list.length+' packets.</p>';
+  $('tbl').innerHTML=h;
+}
+function save(name,text,type){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove();
+}
+const csvCell=v=>{v=String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+$('csv').onclick=()=>save('packets.csv',[COLS.join(','),...rows.map(r=>COLS.map(c=>csvCell(r[c])).join(','))].join('\n'),'text/csv');
+$('json').onclick=()=>save('packets.json',JSON.stringify(rows,null,2),'application/json');
+$('file').onchange=e=>{const f=e.target.files[0];if(f)f.arrayBuffer().then(b=>load(b,f.name))};
+$('demo').onclick=()=>load(buildDemo(),'Demo packets (synthetic)');
+['pl','lim'].forEach(id=>$(id).onchange=()=>{if(caps.length)build()});
+$('pf').onchange=table;$('q').oninput=table;
+const dz=$('drop');
+['dragenter','dragover'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add('over')}));
+['dragleave','drop'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.remove('over')}));
+dz.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)f.arrayBuffer().then(b=>load(b,f.name))});
+</script>
+</body>
+</html>
